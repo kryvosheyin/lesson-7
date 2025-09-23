@@ -1,0 +1,48 @@
+# Default values for django-app
+replicaCount: 2
+
+image:
+  repository: "024294093478.dkr.ecr.us-east-1.amazonaws.com/lesson-7-django-ecr" # <- your ECR repo (quoted)
+  tag: "v2" # or the tag you pushed
+  pullPolicy: IfNotPresent
+
+wsgiModule: "mysite.wsgi"
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8000
+
+# Environment variables (matching your current configmap.yaml template)
+config:
+  DEBUG: "False"
+  SECRET_KEY: "django-production-key-change-this"
+  POSTGRES_DB: "myproject"
+  POSTGRES_USER: "postgres"
+  POSTGRES_PASSWORD: "postgres"
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DJANGO_SETTINGS_MODULE: "mysite.settings"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  limits:
+    cpu: "500m"
+    memory: "512Mi"
+  requests:
+    cpu: "250m"
+    memory: "256Mi"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}

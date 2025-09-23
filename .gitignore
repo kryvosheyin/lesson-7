@@ -1,0 +1,9 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+# macOS
+.DS_Store
+# Plans
+tfplan
