@@ -1,153 +1,163 @@
-# Lesson 7 — Recreate the Stack (AWS + Terraform + EKS + Helm + Django)
+# Homework for the topic “Studying Agro CD + CD”
 
-## This README demostrates rebuilding the entire environment from scratch:
+## Task steps
 
-• Remote Terraform state (S3 + DynamoDB)
-• Networking (VPC with 3 public + 3 private subnets, IGW, NAT)
-• ECR repository (push Django image)
-• EKS cluster (managed node group)
-• metrics-server (for HPA)
-• Helm deploy of the app (Service LoadBalancer, HPA, ConfigMap)
+1. Jenkins + Helm + Terraform
 
-### Prerequisites
+- Install Jenkins via Helm, automating the installation via Terraform.
+- Ensure Jenkins is working via Kubernetes Agent (Kaniko + Git).
+- Implement a pipeline (via Jenkinsfile) that:
+- Builds an image from a Dockerfile;
+- Pushes it to ECR;
+- Updates a tag in values.yaml of another repository;
+- Pushes changes to main.
 
-    •	AWS account + credentials configured locally (aws configure or profile)
-    •	Terraform ≥ 1.5, kubectl, Helm ≥ 3.11, Docker (with Buildx)
-    •	Repo structure already scaffolded as:
+2. Argo CD + Helm + Terraform
 
-````
-lesson-7/
-├─ main.tf
-├─ backend.tf
-├─ outputs.tf
-├─ modules/
-│  ├─ s3-backend/ (s3.tf, dynamodb.tf, variables.tf, outputs.tf)
-│  ├─ vpc/        (vpc.tf, routes.tf, variables.tf, outputs.tf)
-│  ├─ ecr/        (ecr.tf, variables.tf, outputs.tf)
-│  └─ eks/        (eks.tf, variables.tf, outputs.tf)
-└─ charts/
-   └─ django-app/
-      ├─ Chart.yaml
-      ├─ values.yaml
-      └─ templates/
-         ├─ _helpers.tpl
-         ├─ configmap.yaml
-         ├─ deployment.yaml
-         ├─ hpa.yaml
-         └─ service.yaml
-         ```
-````
+- Install Argo CD via Helm using Terraform.
+- Configure the Argo CD Application that monitors the Helm chart update.
+- Argo CD should automatically synchronize changes to the cluster after Git updates.
 
-## Environment Variables (optional, recommended)
+## Setting variables
+
+Create a file `terraform.tfvars` with the following variables:
 
 ```
-# Use your AWS profile/region or omit AWS_PROFILE if not needed
-export AWS_PROFILE="goit"
-export REGION="us-east-1"
-
-# Fill with YOUR unique bucket name from the s3-backend module
-export TF_BUCKET="lesson-7-tfstate-yourunique-12345"
-export TF_DDB="terraform-locks-lesson7"
+github_token = <your github token>
+github_username = <your github username>
+github_repo_url = "https://github.com/<repo>.git"
 ```
 
-## Create Remote State Backend (S3 + DynamoDB)
+You can use `terraform.tfvars.example` as an example.
 
-```
-terraform {
-  backend "s3" {
-    bucket         = "lesson-7-tfstate-yourunique-12345"
-    key            = "lesson-7/terraform.tfstate"
-    region         = "us-east-1"
-    dynamodb_table = "terraform-locks-lesson7"
-    encrypt        = true
-  }
-}
-```
+## Commands for initialization, startup, and removal
 
-### Initialize & create only the backend resources:
-
-```
-cd lesson-7
+```bash
+# Initialization
 terraform init
-terraform apply -auto-approve -target=module.s3_backend
-terraform init -reconfigure
+
+# View infrastructure changes
 terraform plan
 
+# Apply infrastructure
+terraform apply
+
+# Remove infrastructure
+terraform destroy
 ```
 
-## Create VPC (Networking)
+## kubectl configuration
 
-```
-terraform apply -auto-approve -target=module.vpc
-terraform output vpc_id
-terraform output public_subnet_ids
-terraform output private_subnet_ids
-```
+```bash
+# Connect to EKS cluster
+aws eks update-kubeconfig --region us-west-2 --name [EKS_CLUSTER_NAME]
 
-## Create ECR and Push the App Image
-
-```
-terraform apply -auto-approve -target=module.ecr
-ECR_URI=$(terraform output -raw ecr_repository)
-echo "$ECR_URI"
-```
-
-### Build & push your Django image (for linux/amd64 nodes)
-
-```
-# Create/enable a builder (no-op if it exists)
-docker buildx create --use >/dev/null 2>&1 || true
-
-# Build for amd64 and push tag v1 to ECR
-docker buildx build \
-  --platform linux/amd64 \
-  -t "${ECR_URI}:v1" \
-  . \
-  --push
-```
-
-## Create the EKS Cluster
-
-```
-terraform apply -auto-approve -target=module.eks
-aws eks update-kubeconfig --region "$REGION" --name "$(terraform output -raw eks_cluster_name)"
+# Check access
 kubectl get nodes
 ```
 
-## Install metrics-server (for HPA)
+## Upload Docker image to newly created ECR repository
 
-```
-helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server
-helm repo update
-helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system \
-  --set "args={--kubelet-insecure-tls,--kubelet-preferred-address-types=InternalIP}" \
-  --wait
-kubectl get deployment metrics-server -n kube-system
-```
+```bash
+# Go to Django project folder
+cd docker/django
 
-## Configure Helm Chart and Deploy
+# Build image without cache
+docker build --no-cache -t django-app .
 
-Deploy:
+# Login to ECR
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin [ACCOUNT_ID].dkr.ecr.us-west-2.amazonaws.com
 
-```
-kubectl create namespace web || true
-helm lint charts/django-app
-helm upgrade --install django charts/django-app -n web --wait --atomic --timeout 10m
-```
+# Tagging
+docker tag django-app:latest [ACCOUNT_ID].dkr.ecr.us-west-2.amazonaws.com/django-app:latest
 
-Verify:
+# Push
+docker push [ACCOUNT_ID].dkr.ecr.us-west-2.amazonaws.com/django-app:latest
 
-```
-kubectl get pods -n web
-kubectl get svc -n web
-kubectl get hpa -n web
-
-# Get external address and test
-EXTERNAL=$(kubectl get svc django-django-app -n web -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
-echo "http://${EXTERNAL}/"
-curl -I "http://${EXTERNAL}/" || true
+# Return to project root
+cd ../..
 ```
 
-![alt text](image.png)
-![alt text](image-1.png)
-![alt text](image-2.png)
+## Using Helm:
+
+```bash
+cd charts/django-app
+helm install django-app .
+```
+
+where `django-app` is your helm chart name.
+
+## Removing resources:
+
+Kubernetes (PODs, Services, Deployments etc.)
+
+```bash
+helm uninstall django-app
+```
+
+where `django-app` is your helm chart name.
+
+Terraform (EKS, VPC, ECR etc.)
+
+```bash
+terraform destroy
+```
+
+## Additional information:
+
+If you want to upgrade your helm chart:
+
+```bash
+helm upgrade django-app .
+```
+
+If you want to upgrade terraform:
+
+```bash
+terraform init -upgrade
+terraform plan
+terraform apply
+```
+
+### Access Jenkins
+
+```bash
+# Jenkins URL
+kubectl get services -n jenkins
+
+# Get Jenkins initial password
+kubectl exec --namespace jenkins -it svc/jenkins -c jenkins -- /bin/cat /run/secrets/additional/chart-admin-password && echo
+
+# Is the password already set: admin123
+```
+
+### Access Argo CD
+
+```
+# Get Argo CD URL
+kubectl get services -n argocd
+
+# Get admin initial password
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+```
+
+### Remote Backend Configuration
+
+After initial deployment to enable remote backend:
+
+1. Uncomment the backend configuration block in `backend.tf`.
+
+2. Run `terraform init` with the parameter to reconnect the backend:
+
+```bash
+terraform init -reconfigure
+```
+
+### Recovery
+
+1. Comment out the backend configuration in `backend.tf`.
+2. Run `terraform init`.
+3. Apply the configuration `terraform apply`.
+4. Uncomment the backend and run `terraform init -reconfigure`.
+
+---
