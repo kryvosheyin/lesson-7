@@ -1,0 +1,17 @@
+controller:
+  serviceType: LoadBalancer
+
+  # Disable persistence -> no PVC; use emptyDir
+  persistence:
+    enabled: false
+
+  admin:
+    username: admin
+    password: admin1234!
+
+  installPlugins:
+    - kubernetes:4261.v5d4e3c9dc711
+    - workflow-aggregator:596.v8c21c963d92d
+    - git:5.2.1
+    - pipeline-utility-steps:2.18.0
+    - credentials:1311.vcf0a_900b_3ffd

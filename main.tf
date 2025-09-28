@@ -66,3 +66,56 @@ module "eks" {
 
   tags = { Project = "lesson-7", Module = "eks" }
 }
+
+module "jenkins" {
+  source        = "./modules/jenkins"
+  namespace     = "jenkins"
+  release_name  = "jenkins"
+  chart_version = "4.10.2"
+  service_type  = "LoadBalancer"
+
+  admin_user     = "admin"
+  admin_password = "admin1234!" # change later
+}
+
+# Get live cluster connection details from your EKS module
+data "aws_eks_cluster" "this" {
+  name = module.eks.cluster_name
+}
+
+data "aws_eks_cluster_auth" "this" {
+  name = module.eks.cluster_name
+}
+
+# Kubernetes provider -> EKS
+provider "kubernetes" {
+  host                   = data.aws_eks_cluster.this.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.this.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.this.token
+}
+
+# Helm provider -> use the same Kubernetes connection
+provider "helm" {
+  kubernetes = {
+    host                   = data.aws_eks_cluster.this.endpoint
+    cluster_ca_certificate = base64decode(data.aws_eks_cluster.this.certificate_authority[0].data)
+    token                  = data.aws_eks_cluster_auth.this.token
+  }
+}
+
+module "argo_cd" {
+  source          = "./modules/argo_cd"
+
+  namespace       = "argocd"
+  release_name    = "argo-cd"
+  chart_version   = "5.51.6"
+  service_type    = "LoadBalancer"
+
+  app_name        = "django-app"
+  app_project     = "default"
+  app_namespace   = "web"
+
+  repo_url        = "https://github.com/kryvosheyin/lesson-7.git"
+  repo_path       = "charts/django-app"
+  target_revision = "main"
+}
