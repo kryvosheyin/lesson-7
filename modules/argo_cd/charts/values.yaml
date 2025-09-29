@@ -1,0 +1,36 @@
+applications:
+  - name: example-app # application name in Argo CD
+    namespace: default # namespace in Kubernetes
+    project: default #  Argo CD project name
+    source: # source of the application
+      # repoURL: https://github.com/YOUR_USERNAME/example-repo.git
+      repoURL: ${github_repo_url} # Git repository URL
+      path: charts/django-app # path within the repository to the Helm chart
+      targetRevision: lesson-10 # branch, tag, or commit to deploy
+      helm:
+        valueFiles: # list of Helm values files to use
+          - values.yaml
+        values: |
+          config:
+            POSTGRES_HOST: "${rds_host}"
+            POSTGRES_USER: "${rds_username}"
+            POSTGRES_NAME: "${rds_db_name}"
+            POSTGRES_PASSWORD: "${rds_password}"
+    destination: # destination cluster and namespace
+      server: https://kubernetes.default.svc # Kubernetes API server URL
+      namespace: default # Kubernetes namespace to deploy the application
+    syncPolicy: # synchronization policy
+      automated: # enable automated sync
+        prune: true # delete resources that are no longer defined in Git
+        selfHeal: true # automatically correct drift from the desired state
+
+repositories:
+  - name: example-app # repository name in Argo CD
+    # url: https://github.com/YOUR_USERNAME/example-repo.git
+    url: ${github_repo_url} # Git repository URL
+    username: ${github_username} # Git username
+    password: ${github_token}
+
+repoConfig:
+  insecure: 'true' # allow insecure connections (e.g., self-signed certificates)
+  enableLfs: 'true' # allow Git LFS (Large File Storage)
